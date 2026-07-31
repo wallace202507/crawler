@@ -29,7 +29,7 @@ def fetch_zip_rows(symbol: str, interval: str, kind: str, stamp: str) -> list:
     返回统一 dict 列表；404 返回空列表。"""
     fname = f"{symbol}-{interval}-{stamp}.zip"
     url = f"{BASE}/{kind}/klines/{symbol}/{interval}/{fname}"
-    for attempt in range(3):
+    for attempt in range(5):
         try:
             with urllib.request.urlopen(url, timeout=30) as resp:
                 blob = resp.read()
@@ -38,15 +38,15 @@ def fetch_zip_rows(symbol: str, interval: str, kind: str, stamp: str) -> list:
             if e.code == 404:
                 print(f"  [skip] {fname}: 404 不存在")
                 return []
-            if attempt == 2:
+            if attempt == 4:
                 print(f"  [skip] {fname}: {e}")
                 return []
         except Exception as e:
-            if attempt == 2:
+            if attempt == 4:
                 print(f"  [skip] {fname}: {e}")
                 return []
-        print(f"  [retry] {fname} 第 {attempt + 1} 次失败，2s 后重试")
-        time.sleep(2)
+        print(f"  [retry] {fname} 第 {attempt + 1} 次失败，{min(2 ** attempt, 8)}s 后重试")
+        time.sleep(min(2 ** attempt, 8))
     else:
         return []
     rows = []

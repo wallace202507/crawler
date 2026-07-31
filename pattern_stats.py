@@ -25,15 +25,16 @@ PIN_LOOKBACK = 20
 
 
 def load_klines(csv_path: str) -> list:
-    """读 CSV -> list of dict(t,o,h,l,c,v,tbv)，数值型，按时间升序。
-    tbv = taker_buy_volume（主动买量），旧格式缺列时为 0。"""
+    """读 CSV -> list of dict(t,o,h,l,c,v,tbv,rsi)，数值型，按时间升序。
+    tbv = taker_buy_volume（主动买量），rsi = rsi14（前 14 行为 None），旧格式缺列为 0/None。"""
     out = []
     with open(csv_path, "r", newline="") as f:
         for r in csv.reader(f):
             if r and r[0].isdigit():
                 out.append({"t": int(r[0]), "o": float(r[2]), "h": float(r[3]),
                             "l": float(r[4]), "c": float(r[5]), "v": float(r[6]),
-                            "tbv": float(r[11]) if len(r) > 11 and r[11] else 0.0})
+                            "tbv": float(r[11]) if len(r) > 11 and r[11] else 0.0,
+                            "rsi": float(r[12]) if len(r) > 12 and r[12] else None})
     return out
 
 
