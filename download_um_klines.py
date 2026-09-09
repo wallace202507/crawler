@@ -22,13 +22,15 @@ from datetime import date, timedelta
 from binance_kline import ensure_indicator_columns, fmt_time
 
 BASE = "https://data.binance.vision/data/futures/um"
+SPOT_BASE = "https://data.binance.vision/data/spot"
 
 
-def fetch_zip_rows(symbol: str, interval: str, kind: str, stamp: str) -> list:
+def fetch_zip_rows(symbol: str, interval: str, kind: str, stamp: str,
+                   base: str = BASE) -> list:
     """下载一个 zip 并解析出 K 线行，kind 为 monthly/daily，stamp 为 YYYY-MM 或 YYYY-MM-DD。
     返回统一 dict 列表；404 返回空列表。"""
     fname = f"{symbol}-{interval}-{stamp}.zip"
-    url = f"{BASE}/{kind}/klines/{symbol}/{interval}/{fname}"
+    url = f"{base}/{kind}/klines/{symbol}/{interval}/{fname}"
     for attempt in range(5):
         try:
             with urllib.request.urlopen(url, timeout=30) as resp:
@@ -56,8 +58,11 @@ def fetch_zip_rows(symbol: str, interval: str, kind: str, stamp: str) -> list:
             for r in csv.reader(text):
                 if not r or not r[0].isdigit():      # 跳过表头行
                     continue
-                rows.append({"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3],
-                             "c": r[4], "v": r[5], "T": int(r[6]), "q": r[7],
+                t, T = int(r[0]), int(r[6])
+                if t > 10 ** 14:                     # 旧归档时间戳为微秒，归一为毫秒
+                    t, T = t // 1000, T // 1000
+                rows.append({"t": t, "o": r[1], "h": r[2], "l": r[3],
+                             "c": r[4], "v": r[5], "T": T, "q": r[7],
                              "n": r[8], "V": r[9]})
     return rows
 
@@ -72,19 +77,21 @@ def month_stamps(start: date, end: date):
             y, m = y + 1, 1
 
 
-def download(symbol: str, interval: str, start: date, out_dir: str = "data"):
+def download(symbol: str, interval: str, start: date, out_dir: str = "data",
+             spot: bool = False):
     today = date.today()
+    base = SPOT_BASE if spot else BASE
     seen = {}
     # 1) 完整月份
     for stamp in month_stamps(start, today):
-        rows = fetch_zip_rows(symbol, interval, "monthly", stamp)
+        rows = fetch_zip_rows(symbol, interval, "monthly", stamp, base)
         for k in rows:
             seen[k["t"]] = k
         print(f"[{symbol}] {stamp}: {len(rows)} 行")
     # 2) 当月每日（截至昨天，避开未完结的今天）
     d = today.replace(day=1)
     while d < today:
-        rows = fetch_zip_rows(symbol, interval, "daily", d.isoformat())
+        rows = fetch_zip_rows(symbol, interval, "daily", d.isoformat(), base)
         for k in rows:
             seen[k["t"]] = k
         d += timedelta(days=1)
@@ -96,7 +103,8 @@ def download(symbol: str, interval: str, start: date, out_dir: str = "data"):
         print(f"[{symbol}] 没有数据")
         return None
     os.makedirs(out_dir, exist_ok=True)
-    csv_path = os.path.join(out_dir, f"um_{symbol}_{interval}.csv")
+    prefix = "spot" if spot else "um"
+    csv_path = os.path.join(out_dir, f"{prefix}_{symbol}_{interval}.csv")
     header = ["open_time_ms", "open_time", "open", "high", "low", "close", "volume",
               "close_time_ms", "close_time", "quote_volume", "trades", "taker_buy_volume"]
     with open(csv_path, "w", newline="") as f:
@@ -116,12 +124,14 @@ def main():
     p.add_argument("symbols", nargs="*", default=["BTCUSDT", "ETHUSDT", "BNBUSDT"])
     p.add_argument("-i", "--interval", default="1h")
     p.add_argument("--start", default="2024-01", help="起始月份 YYYY-MM，默认 2024-01")
+    p.add_argument("--spot", action="store_true",
+                   help="下载现货归档（spot_ 前缀），默认 U 本位永续（um_ 前缀）")
     args = p.parse_args()
 
     y, m = args.start.split("-")
     start = date(int(y), int(m), 1)
     for symbol in args.symbols:
-        download(symbol.upper(), args.interval, start)
+        download(symbol.upper(), args.interval, start, spot=args.spot)
 
 
 if __name__ == "__main__":
