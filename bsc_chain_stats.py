@@ -17,6 +17,7 @@
 """
 
 import argparse
+import gc
 import json
 import re
 import subprocess
@@ -44,7 +45,7 @@ T_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef
 ZERO32 = "0x" + "00" * 32
 TOTAL_SUPPLY = "0x18160ddd"
 CHUNK = 5000                              # 48.club 单次 getLogs 区块范围上限
-WORKERS = 8
+WORKERS = 4                                # 大 JSON 响应 churn 下保守并发，防内存峰值
 
 UA = ("-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             "Chrome/126.0 Safari/537.36")
@@ -104,6 +105,10 @@ def usd(v):
     return f"${v:,.2f}" if isinstance(v, (int, float)) else str(v)
 
 
+def pct(v):
+    return f"{v:+.2f}%" if isinstance(v, (int, float)) else str(v)
+
+
 def block_window(hours):
     """校准出块时间，返回 (当前区块, N 小时前区块估计, 每块秒数)。"""
     cur_blk = int(rpc_at(RPC48, "eth_blockNumber", []), 16)
@@ -135,7 +140,12 @@ def logs_sum(token, topics, blk_lo, blk_hi, value_fn, chunk=CHUNK):
 
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
         futs = [ex.submit(sum_range, lo, hi) for lo, hi in chunks]
-        return sum(f.result() for f in as_completed(futs))
+        tot = 0.0
+        for i, f in enumerate(as_completed(futs)):
+            tot += f.result()
+            if i % 20 == 19:
+                gc.collect()   # 长时间 churn 大响应，定期把内存还给系统
+        return tot
 
 
 def supply_latest(token):
@@ -191,7 +201,12 @@ def scan_net(token, blk_lo, blk_hi):
                     + get([[T_TRANSFER, None, ZERO32]], -1))
         with ThreadPoolExecutor(max_workers=WORKERS) as ex:
             futs = [ex.submit(one, lo, hi) for lo, hi in chunks]
-            return sum(f.result() for f in as_completed(futs))
+            tot = 0.0
+            for i, f in enumerate(as_completed(futs)):
+                tot += f.result()
+                if i % 20 == 19:
+                    gc.collect()
+            return tot
 
     def value(lg):
         amt = int(lg["data"], 16) / 1e18
@@ -268,10 +283,26 @@ def defillama_section():
     for c in d:
         if c.get("name") == "BSC" or c.get("gecko_id") == "binancecoin":
             print("【3】链级全景（DefiLlama）")
-            print(f"  全链 TVL: {usd(c.get('tvl'))}   | 24h {c.get('change_1d'):+.2f}%"
-                  f"  | 7d {c.get('change_7d'):+.2f}%")
-            return
-    raise RuntimeError("/v2/chains 里没找到 BSC 条目")
+            print(f"  全链 TVL: {usd(c.get('tvl'))}   | 24h {pct(c.get('change_1d'))}"
+                  f"  | 7d {pct(c.get('change_7d'))}  | 1m {pct(c.get('change_1m'))}")
+            break
+    else:
+        raise RuntimeError("/v2/chains 里没找到 BSC 条目")
+    # DEX 交易量（链级 overview，大小写都试）
+    for u in ("https://api.llama.fi/overview/dexs/bsc?excludeTotalDataChart=true"
+              "&excludeTotalDataChartBreakdown=true",
+              "https://api.llama.fi/overview/dexs/BSC?excludeTotalDataChart=true"
+              "&excludeTotalDataChartBreakdown=true"):
+        try:
+            d2 = try_url(u, 15)
+            if d2.get("total24h") is not None:
+                print(f"  24h DEX 交易量: {usd(d2.get('total24h'))}"
+                      f"  7d: {usd(d2.get('total7d'))}  30d: {usd(d2.get('total30d'))}"
+                      f"  | 24h变化 {pct(d2.get('change_1d'))}")
+                return
+        except Exception:
+            continue
+    print("  [warn] DEX 交易量接口不可用")
 
 
 def main():
