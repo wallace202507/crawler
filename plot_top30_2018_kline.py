@@ -14,9 +14,13 @@ EMA20 用 2017-11-15 起的收盘价预热（种子），避免年初 EMA 失真
 退化数据自动处理：XTZ/MKR/DCR 及 XEM 1-3 月仅收盘价（DefiLlama），
 对应图以收盘线代替/衔接蜡烛并注明。
 
-用法: python3 plot_top30_2018_kline.py
+可选 --start/--end 截取可视区间（默认 2018 全年）；EMA 仍按 2017-11-15 预热 +
+全年序列计算、仅裁剪显示（与全年版数值一致）。--out 指定输出目录。
+
+用法: python3 plot_top30_2018_kline.py [--start 2018-03-01] [--end 2018-12-31] [--out DIR]
 """
 
+import argparse
 import csv
 import json
 import os
@@ -190,22 +194,32 @@ def style_axes(ax):
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
 
 
-def plot_one(name: str, rank: int):
-    bars = load_ohlc(name)
-    if not bars:
+def plot_one(name: str, rank: int, t_start: datetime, t_end: datetime,
+             out_dir: str):
+    bars_full = load_ohlc(name)
+    if not bars_full:
         print(f"[{rank:>2}] {name}: 无数据，跳过")
         return
+    # EMA20：2017-11-15 预热 + 2018 完整序列，再裁到可视区间（与全年版数值一致）
+    closes_full = [b[4] for b in bars_full]
+    seed = warmup_closes(name)
+    ema_full = ema20(seed + closes_full)[len(seed):]
+    seed_note = (f"（已用 2017-11-15 起 {len(seed)} 天预热）" if seed
+                 else "（无预热，年初值近似）")
+
+    # 可视区间切片
+    vis = [(i, b) for i, b in enumerate(bars_full) if t_start <= b[0] <= t_end]
+    if not vis:
+        print(f"[{rank:>2}] {name}: 区间内无数据，跳过")
+        return
+    i0 = vis[0][0]
+    bars = [v[1] for v in vis]
+    ema = ema_full[i0:i0 + len(bars)]
+
     # 蜡烛与 EMA 统一用 matplotlib 日期坐标（整数索引会与日期 xlim 冲突）
     x = mdates.date2num([b[0] for b in bars])
     t_orig = [b[0] for b in bars]
     closes = [b[4] for b in bars]
-
-    # EMA20：2017-11-15 预热 + 2018 全年
-    seed = warmup_closes(name)
-    ema_full = ema20(seed + closes)
-    ema = ema_full[len(seed):]
-    seed_note = (f"（已用 2017-11-15 起 {len(seed)} 天预热）" if seed
-                 else "（无预热，年初值近似）")
 
     real = [b[2] > b[3] for b in bars]   # high > low 视为真实蜡烛
     n_real = sum(real)
@@ -241,30 +255,40 @@ def plot_one(name: str, rank: int):
 
     ax.set_yscale("log")
     ax.set_ylabel("价格 (USDT，对数)", color=INK2, fontsize=9)
-    ax.set_title(f"{name.replace('USDT', '')} 日线蜡烛图 + EMA20 · 2018",
+    span = ("2018" if (t_start == T0 and t_end == T1)
+            else f"{t_start:%Y-%m} ~ {t_end:%Y-%m}")
+    ax.set_title(f"{name.replace('USDT', '')} 日线蜡烛图 + EMA20 · {span}",
                  color=INK, fontsize=14, fontweight="bold", pad=12)
     mult = closes[-1] / closes[0]
-    start_note = (f"上市 {t_orig[0]:%Y-%m-%d}  " if t_orig[0] > T0 else "2018 年初  ")
+    start_note = (f"上市 {t_orig[0]:%Y-%m-%d}  " if t_orig[0] > t_start
+                  else f"{t_start:%Y-%m-%d} 起  ")
     ax.text(0.005, 1.012,
             f"{start_note}${closes[0]:,.4g}  →  ${closes[-1]:,.4g}"
-            f"  ·  年内 ×{mult:.2f}（市值榜第 {rank} 名）· EMA20{seed_note}"
+            f"  ·  区间 ×{mult:.2f}（市值榜第 {rank} 名）· EMA20{seed_note}"
             f"{data_note}",
             transform=ax.transAxes, color=INK2, fontsize=8)
     ax.legend(loc="upper left", fontsize=8.5, frameon=False, labelcolor=INK2)
-    ax.set_xlim(T0, T1)
+    ax.set_xlim(t_start, t_end)
 
-    fig.savefig(os.path.join(OUT_DIR, f"{name.replace('USDT', '')}_kline.png"),
+    fig.savefig(os.path.join(out_dir, f"{name.replace('USDT', '')}_kline.png"),
                 dpi=150, bbox_inches="tight", facecolor=SURFACE)
     plt.close(fig)
     print(f"[{rank:>2}] {name:<12} {len(bars):>3} 根  预热 {len(seed):>2} 天  蜡烛 {n_real}/{len(bars)}")
 
 
 def main():
-    os.makedirs(OUT_DIR, exist_ok=True)
-    print(f"输出 {OUT_DIR}，共 {len(RANKS)} 个币种")
+    ap = argparse.ArgumentParser(description="2018 前30币日线蜡烛图 + EMA20")
+    ap.add_argument("--start", default="2018-01-01", help="可视区间起点（默认全年）")
+    ap.add_argument("--end", default="2018-12-31", help="可视区间终点")
+    ap.add_argument("--out", default=OUT_DIR, help="输出目录")
+    args = ap.parse_args()
+    t_start = datetime.strptime(args.start, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    t_end = datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    os.makedirs(args.out, exist_ok=True)
+    print(f"输出 {args.out}，共 {len(RANKS)} 个币种，区间 {args.start} ~ {args.end}")
     for name, rank in RANKS:
         try:
-            plot_one(name, rank)
+            plot_one(name, rank, t_start, t_end, args.out)
         except Exception as e:
             print(f"[{rank:>2}] {name}: 失败 {e}")
 

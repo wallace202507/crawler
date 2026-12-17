@@ -1,0 +1,1 @@
+window.TV_META={"tag":"btc_202610_11","month":"2026年10月–2026年11月","title":"BTC 2026年10月–2026年11月 · 1小时K线 + EMA20","emaLineWidth":1,"replay":true,"intervals":{"1h":{"perDay":24,"coins":[{"s":"BTCUSDT","n":"BTC","r":1,"v":77958453160.0,"c":"#f7931a","mult":0.7138}]}}};
