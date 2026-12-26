@@ -140,6 +140,25 @@
   function fmtDate(sec) {
     return new Date(sec * 1000).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
   }
+  function fmtAxisDate(sec, tickType) {
+    if (!META.multiYear) return fmtDate(sec);
+    var d = new Date(sec * 1000);
+    var mm = String(d.getMonth() + 1).padStart(2, "0");
+    var dd = String(d.getDate()).padStart(2, "0");
+    if (tickType === 0) return String(d.getFullYear());
+    if (tickType === 1) return d.getFullYear() + "-" + mm;
+    if (tickType === 2) return mm + "-" + dd;
+    if (tickType === 3) {
+      return String(d.getHours()).padStart(2, "0") + ":" +
+        String(d.getMinutes()).padStart(2, "0");
+    }
+    if (tickType === 4) {
+      return String(d.getHours()).padStart(2, "0") + ":" +
+        String(d.getMinutes()).padStart(2, "0") + ":" +
+        String(d.getSeconds()).padStart(2, "0");
+    }
+    return String(d.getFullYear()).slice(-2) + "-" + mm + "-" + dd;
+  }
   function snapBarTime(sec) {
     if (!data || !data.t.length) return sec;
     var lo = 0, hi = data.t.length - 1;
@@ -185,7 +204,8 @@
     rightPriceScale: { borderColor: AXIS, scaleMargins: { top: 0.06, bottom: 0.22 } },
     timeScale: {
       borderColor: AXIS, timeVisible: true, secondsVisible: false,
-      tickMarkFormatter: function (t) { return fmtDate(t); },
+      minBarSpacing: META.multiYear ? 0.01 : 0.5,
+      tickMarkFormatter: function (t, type) { return fmtAxisDate(t, type); },
     },
     localization: { locale: "zh-CN", priceFormatter: function (p) { return fmtPrice(p); } },
     handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },

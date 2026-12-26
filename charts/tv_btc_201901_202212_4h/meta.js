@@ -1,0 +1,1 @@
+window.TV_META={"tag":"btc_201901_202212_4h","month":"2019年01月–2022年12月","title":"BTC 2019年01月–2022年12月 · 4小时K线 + EMA20","emaLineWidth":1,"replay":true,"multiYear":true,"intervals":{"4h":{"perDay":6,"coins":[{"s":"BTCUSDT","n":"BTC","r":1,"v":2761741737966.0,"c":"#f7931a","mult":4.4792}]}}};

@@ -23,6 +23,13 @@ INTERVAL_MS = {
     "1d": 86_400_000,
 }
 PER_DAY = {"5m": 288, "15m": 96, "1h": 24, "4h": 6, "1d": 1}
+INTERVAL_LABEL = {
+    "5m": "5分钟K线",
+    "15m": "15分钟K线",
+    "1h": "1小时K线",
+    "4h": "4小时K线",
+    "1d": "日K线",
+}
 
 
 def http_json(url):
@@ -79,7 +86,10 @@ def main():
     ap.add_argument("--end", default="2026-12-01", help="结束日期，不含当日")
     ap.add_argument("--prewarm", type=int, default=240,
                     help="区间前用于 EMA20 预热的 K 线数量")
-    ap.add_argument("--out", default=os.path.join("charts", "tv_btc_202610_11"))
+    default_out = os.path.join("charts", "tv_btc_202610_11")
+    ap.add_argument("--out", default=default_out)
+    ap.add_argument("--tag", default=None,
+                    help="输出数据标签，默认取输出目录名")
     args = ap.parse_args()
 
     start = parse_day(args.start)
@@ -118,7 +128,13 @@ def main():
     if len(ts) != expected:
         print(f"[warn] 预期 {expected} 根，实际 {len(ts)} 根（可能存在交易所维护缺口）")
 
-    tag = "btc_202610_11"
+    if args.tag:
+        tag = args.tag
+    elif os.path.normcase(os.path.abspath(args.out)) == os.path.normcase(
+            os.path.abspath(default_out)):
+        tag = "btc_202610_11"
+    else:
+        tag = os.path.basename(os.path.normpath(args.out)).removeprefix("tv_")
     symbol_label = args.symbol.removesuffix("USDT")
     payload = {
         "n": symbol_label,
@@ -146,15 +162,15 @@ def main():
                 f'{json.dumps(payload, separators=(",", ":"))};\n')
 
     month_label = f"{start:%Y年%m月}–{(end - timedelta(days=1)):%Y年%m月}"
-    title = (f"{symbol_label} {month_label} · 1小时K线 + EMA20"
-             if args.interval == "1h" else
-             f"{symbol_label} {month_label} · {args.interval}K线 + EMA20")
+    title = (f"{symbol_label} {month_label} · "
+             f"{INTERVAL_LABEL[args.interval]} + EMA20")
     meta = {
         "tag": tag,
         "month": month_label,
         "title": title,
         "emaLineWidth": 1,
         "replay": True,
+        "multiYear": start.year != (end - timedelta(days=1)).year,
         "intervals": {
             args.interval: {
                 "perDay": PER_DAY[args.interval],

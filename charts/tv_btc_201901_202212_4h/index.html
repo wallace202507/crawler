@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTC 2019年1月–2022年12月 · 4小时K线 + EMA20</title>
+<style>
+  :root { --ink:#0b0b0b; --ink2:#52514e; --muted:#898781; --axis:#c3c2b7; --grid:#e1e0d9; --surface:#fcfcfb; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    background: var(--surface); color: var(--ink); overflow: hidden;
+  }
+  #topbar {
+    flex: none; padding: 8px 12px 6px; border-bottom: 1px solid var(--axis);
+    display: flex; flex-direction: column; gap: 6px; background: #fff;
+  }
+  #title { font-size: 13px; font-weight: bold; color: var(--ink); }
+  #controls, #toolRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #toolRow { gap: 10px; }
+  button, select, input {
+    font: inherit; font-size: 12px; color: var(--ink2);
+    background: #fff; border: 1px solid var(--axis); border-radius: 4px;
+    padding: 3px 9px; cursor: pointer;
+  }
+  input[type="datetime-local"] { cursor: text; padding: 3px 6px; }
+  input[type="number"] { width: 58px; cursor: text; padding: 3px 5px; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button:disabled { opacity: 0.35; cursor: default; }
+  #replayBar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding-top: 5px; border-top: 1px dashed var(--grid);
+  }
+  #replayBar[hidden], #btnReplay[hidden] { display: none; }
+  #replayBar label { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+  #replayStatus {
+    font-size: 11px; color: var(--ink2); font-variant-numeric: tabular-nums;
+  }
+  #riskSettings {
+    display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  #riskSettings label {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; color: var(--muted);
+  }
+  #paperPanel {
+    position: absolute; top: 12px; right: 12px; z-index: 20;
+    width: 330px; max-height: calc(100% - 24px); overflow: auto;
+    padding: 10px; font-size: 12px; color: var(--ink2);
+    background: rgba(255,255,255,0.97); border: 1px solid var(--axis);
+    border-radius: 8px; box-shadow: 0 8px 26px rgba(11,11,11,0.14);
+  }
+  #paperPanel[hidden] { display: none; }
+  .paper-head {
+    display: flex; align-items: baseline; gap: 8px; padding-bottom: 7px;
+    border-bottom: 1px solid var(--axis);
+  }
+  .paper-head strong { color: var(--ink); font-size: 13px; }
+  #paperStatus { flex: 1; min-width: 0; font-size: 10px; color: var(--muted); }
+  #paperSummary {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px; padding: 9px 0; border-bottom: 1px solid var(--grid);
+  }
+  .paper-metric { display: flex; justify-content: space-between; gap: 6px; }
+  .paper-metric span { color: var(--muted); font-size: 10px; }
+  .paper-metric b { color: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .paper-form {
+    display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 6px; padding: 9px 0 7px;
+  }
+  .paper-form label {
+    display: flex; flex-direction: column; gap: 3px;
+    font-size: 10px; color: var(--muted);
+  }
+  .paper-form input { width: 100%; cursor: text; padding: 3px 5px; }
+  .paper-actions {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px; padding-bottom: 9px; border-bottom: 1px solid var(--grid);
+  }
+  .paper-actions button { padding: 4px 5px; }
+  .trade-buy { color: #137c42; border-color: #1a9e54; }
+  .trade-sell { color: #b12629; border-color: #d13438; }
+  .paper-section-title {
+    margin-top: 9px; font-size: 10px; font-weight: bold;
+    color: var(--muted); letter-spacing: 0;
+  }
+  .paper-row {
+    padding: 7px 0; border-top: 1px solid var(--grid);
+    font-size: 10px; line-height: 1.55; font-variant-numeric: tabular-nums;
+  }
+  .paper-row:first-child { border-top: 0; }
+  .paper-row b { color: var(--ink); }
+  .paper-buy { color: #137c42; }
+  .paper-sell { color: #b12629; }
+  .paper-profit { color: #137c42; }
+  .paper-loss { color: #b12629; }
+  #paperHistory { max-height: 145px; overflow: auto; }
+  #wrap { flex: 1; position: relative; min-height: 0; }
+  #chart { position: absolute; inset: 0; }
+  #overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  #chart canvas { cursor: inherit; }
+  #wrap.single #chart { cursor: crosshair; }
+  #legend {
+    position: absolute; top: 8px; left: 12px; z-index: 6;
+    font-size: 12px; color: var(--ink2); pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  #hint {
+    position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%);
+    z-index: 6; font-size: 11px; color: var(--muted); pointer-events: none;
+    white-space: nowrap;
+  }
+  @media (max-width: 760px) {
+    #legend {
+      right: 72px; max-width: calc(100% - 84px); font-size: 11px;
+      line-height: 1.45;
+    }
+    #hint {
+      display: none;
+    }
+    #paperPanel {
+      left: 8px; right: 8px; top: 8px; width: auto;
+      max-height: 72%;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div id="title">加载中…</div>
+  <div id="controls">
+    <span style="font-size:12px;color:var(--muted)">币种</span>
+    <select id="symSel"></select>
+    <span id="ivBar" class="grp"></span>
+    <span id="viewBar" class="grp"></span>
+    <span id="rangeBar" class="grp"></span>
+    <button id="btnVolume" class="active" title="显示或隐藏成交量">成交量</button>
+    <button id="btnReplay" hidden>回放</button>
+    <button id="btnPaper" title="打开模拟交易面板">模拟盘</button>
+  </div>
+  <div id="toolRow">
+    <span style="font-size:12px;color:var(--muted)">画线</span>
+    <span id="toolBar" class="grp"></span>
+    <span id="riskSettings">
+      <label>止盈% <input id="tpPct" type="number" min="0.1" max="100" step="0.1" value="4"></label>
+      <label>止损% <input id="slPct" type="number" min="0.1" max="100" step="0.1" value="2"></label>
+    </span>
+    <span class="grp"><button id="btnUndo">撤销</button><button id="btnClear">清空画线</button></span>
+  </div>
+  <div id="replayBar" hidden>
+    <span style="font-size:12px;color:var(--muted)">回放</span>
+    <label>起点
+      <input id="replayStart" type="datetime-local" step="3600">
+    </label>
+    <button id="btnReplaySet">设为起点</button>
+    <button id="btnReplayPrev">上一根</button>
+    <button id="btnReplayPlay">播放</button>
+    <button id="btnReplayNext">下一根</button>
+    <select id="replaySpeed" title="回放速度">
+      <option value="1">1x · 2根/秒</option>
+      <option value="2">2x · 4根/秒</option>
+      <option value="5">5x · 10根/秒</option>
+      <option value="10">10x · 20根/秒</option>
+    </select>
+    <button id="btnReplayExit">退出回放</button>
+    <span id="replayStatus"></span>
+  </div>
+</div>
+<div id="wrap" class="single">
+  <div id="chart"></div>
+  <canvas id="overlay"></canvas>
+  <div id="legend"></div>
+  <div id="hint"></div>
+<aside id="paperPanel" hidden>
+  <div class="paper-head">
+    <strong>模拟交易</strong>
+    <span id="paperStatus">回放未启动</span>
+    <button id="btnPaperClose">收起</button>
+  </div>
+  <div id="paperSummary">
+    <div class="paper-metric"><span>账户权益</span><b id="paperEquity">100,000.00</b></div>
+    <div class="paper-metric"><span>可用余额</span><b id="paperBalance">100,000.00</b></div>
+    <div class="paper-metric"><span>浮动盈亏</span><b id="paperUnrealized">0.00</b></div>
+    <div class="paper-metric"><span>已实现</span><b id="paperRealized">0.00</b></div>
+  </div>
+  <div class="paper-form">
+    <label>下单金额 USDT
+      <input id="paperAmount" type="number" min="100" step="100" value="10000">
+    </label>
+    <label>止盈%
+      <input id="paperTpPct" type="number" min="0.1" max="100" step="0.1" value="4">
+    </label>
+    <label>止损%
+      <input id="paperSlPct" type="number" min="0.1" max="100" step="0.1" value="2">
+    </label>
+  </div>
+  <div class="paper-actions">
+    <button id="btnPaperBuy" class="trade-buy">市价买入</button>
+    <button id="btnPaperSell" class="trade-sell">市价卖出</button>
+    <button id="btnPaperCloseLong">平多</button>
+    <button id="btnPaperCloseShort">平空</button>
+    <button id="btnPaperCloseAll">全部平仓</button>
+    <button id="btnPaperReset">重置</button>
+  </div>
+  <div class="paper-section-title">当前持仓</div>
+  <div id="paperPositions"></div>
+  <div class="paper-section-title">成交记录</div>
+  <div id="paperHistory"></div>
+</aside>
+</div>
+<script src="../tv_202301/lib/lightweight-charts.standalone.production.js"></script>
+<script src="meta.js"></script>
+<script src="../tv_202301/app.js"></script>
+</body>
+</html>
